@@ -140,7 +140,7 @@ function renderFeaturedAndMeta() {
   if (deepChip && m.deepDive?.total) deepChip.textContent = `★超深掘り(${m.deepDive.total}名)`;
   $('#metaStrip').innerHTML = `
     <span class="meta-chip">対象: ${m.totalRaces.toLocaleString()}レース</span>
-    <span class="meta-chip">深掘り: ${m.deepDive?.total || 20}名（美浦10・栗東10＋注目）</span>
+    <span class="meta-chip">深掘り: ${m.deepDive?.total || 52}名（美浦10・栗東10・外国人・注目）</span>
     <span class="meta-chip">JRA現役: ${m.jraActiveCount}名</span>
     <span class="meta-chip">短期外国人: ${m.foreignCount}名</span>
     <span class="meta-chip">更新: ${m.updatedAt}</span>
@@ -177,29 +177,34 @@ function renderDeepPanel() {
   const dp = $('#deepPanel');
   if (!dp || !state.meta?.deepDive) return;
   const ddMeta = state.meta.deepDive;
-  const codes = state.deepPanelTab === 'miho'
+  const tab = state.deepPanelTab;
+  const codes = tab === 'miho'
     ? ddMeta.mihoTop10
-    : state.deepPanelTab === 'picked'
-      ? (ddMeta.picked || ddMeta.extra || [])
-      : ddMeta.rittoTop10;
+    : tab === 'foreign'
+      ? (ddMeta.foreign || [])
+      : tab === 'picked'
+        ? (ddMeta.picked || ddMeta.extra || [])
+        : ddMeta.rittoTop10;
   const rows = codes.map((c) => state.index.find((x) => x.code === c)).filter(Boolean);
+  const isForeign = tab === 'foreign';
   dp.innerHTML = `
     <div class="deep-panel">
       <div class="deep-panel-head">
-        <span class="deep-panel-title">★ 超深掘り特集（美浦10・栗東10＋注目枠・計${ddMeta.total || rows.length}名）</span>
+        <span class="deep-panel-title">★ 超深掘り特集（計${ddMeta.total || rows.length}名：美浦10・栗東10・外国人・注目）</span>
         <div class="seg-group">
-          <button type="button" class="seg-btn ${state.deepPanelTab === 'ritto' ? 'active' : ''}" data-dptab="ritto">栗東TOP10</button>
-          <button type="button" class="seg-btn ${state.deepPanelTab === 'miho' ? 'active' : ''}" data-dptab="miho">美浦TOP10</button>
-          ${(ddMeta.picked || []).length ? `<button type="button" class="seg-btn ${state.deepPanelTab === 'picked' ? 'active' : ''}" data-dptab="picked">指名注目</button>` : ''}
+          <button type="button" class="seg-btn ${tab === 'ritto' ? 'active' : ''}" data-dptab="ritto">栗東TOP10</button>
+          <button type="button" class="seg-btn ${tab === 'miho' ? 'active' : ''}" data-dptab="miho">美浦TOP10</button>
+          ${(ddMeta.foreign || []).length ? `<button type="button" class="seg-btn ${tab === 'foreign' ? 'active' : ''}" data-dptab="foreign">外国人(${ddMeta.foreign.length})</button>` : ''}
+          ${(ddMeta.picked || []).length ? `<button type="button" class="seg-btn ${tab === 'picked' ? 'active' : ''}" data-dptab="picked">指名注目</button>` : ''}
         </div>
       </div>
-      <div class="deep-grid">
+      <div class="deep-grid ${isForeign ? 'scrollable' : ''}">
         ${rows.map((it, idx) => `
           <button type="button" class="deep-pill" data-dpopen="${it.code}">
-            <span class="deep-pill-rk">${state.deepPanelTab === 'picked' ? '★' : idx + 1}</span>
+            <span class="deep-pill-rk">${tab === 'picked' ? '★' : idx + 1}</span>
             <div class="deep-pill-body">
               <div class="deep-pill-name">${esc(it.shortName)}</div>
-              <div class="deep-pill-sub">${it.y2026AllW}勝・1人気複${it.fav1.plcRate}%</div>
+              <div class="deep-pill-sub">${isForeign ? `5年${it.all5y.n}戦${it.all5y.w}勝・単回${it.all5y.winRoi}%` : `${it.y2026AllW}勝・1人気複${it.fav1.plcRate}%`}</div>
             </div>
           </button>
         `).join('')}

@@ -1,5 +1,5 @@
 /* JRA騎手 買い条件データ図鑑 Service Worker (相対パス ./ ベース) */
-const CACHE_NAME = 'jockey-buy-guide-v1.2.0';
+const CACHE_NAME = 'jockey-buy-guide-v1.3.0';
 const APP_SHELL = [
   './',
   './index.html',

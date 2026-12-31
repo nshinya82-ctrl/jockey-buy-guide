@@ -36,7 +36,8 @@ JOCKEY_OUT = DATA_OUT / "jockeys"
 YEARS = list(range(2022, 2027))
 UM_YEARS = list(range(2011, 2026))
 LEMAIRE_CODE = "05339"
-EXTRA_DEEP_CODES = ["01216", "01208", "01213"]  # 吉村誠之助・田口貫太・高杉吏麒
+MDEMURO_CODE = "05212"
+EXTRA_DEEP_CODES = ["01216", "01208", "01213", MDEMURO_CODE]  # 吉村誠之助・田口貫太・高杉吏麒・M.デムーロ
 PICKED_DISPLAY_CODES = ["01216", "01208", "01160", "01213"]  # 吉村・田口・荻野極・高杉
 MIN_FOREIGN_RIDES = 30
 
@@ -834,6 +835,11 @@ def build_quick_summary(
         lines.append(
             f"1番人気: {f1['n']}戦 勝率{f1['winRate']}%・複勝{f1['plcRate']}%（単回{f1['winRoi']}%）／頭50%目安={border['win50']}・軸70%目安={border['plc70']}{cliff_txt}"
         )
+    else:
+        a5 = jockey_obj["summary"]["all5y"]
+        lines.append(
+            f"5年全体: {a5['n']}戦{a5['w']}勝 勝率{a5['winRate']}%・複勝{a5['plcRate']}%（単回{a5['winRoi']}%）※1番人気は{f1['n']}戦と少数"
+        )
 
     # 枠順（芝/ダート1番人気で内外の差が大きい方を優先）
     wz = jockey_obj["wakuZones"]
@@ -1194,8 +1200,13 @@ def main() -> None:
         )
         for idx_tz, c in enumerate(tz_list, 1):
             tozai_rank_map[c] = idx_tz
-    deep_codes = set(miho_top10) | set(ritto_top10) | set(EXTRA_DEEP_CODES)
-    print(f"  DeepDive targets: Miho TOP10={len(miho_top10)}, Ritto TOP10={len(ritto_top10)}, extra={len(EXTRA_DEEP_CODES)}, total={len(deep_codes)}")
+    foreign_deep_list = sorted(
+        foreign_codes,
+        key=lambda c: (-aggs[c]["all5y"][1], -aggs[c]["all5y"][0]),
+    )
+    foreign_display_codes = [LEMAIRE_CODE, MDEMURO_CODE] + foreign_deep_list
+    deep_codes = set(miho_top10) | set(ritto_top10) | set(EXTRA_DEEP_CODES) | set(foreign_codes)
+    print(f"  DeepDive targets: Miho TOP10={len(miho_top10)}, Ritto TOP10={len(ritto_top10)}, extra={len(EXTRA_DEEP_CODES)}, foreign={len(foreign_codes)}, total={len(deep_codes)}")
 
     print("[6/6] Writing JSON files...")
     index_items: list[dict[str, Any]] = []
@@ -1370,27 +1381,33 @@ def main() -> None:
         jockey_obj["profile"]["hasDeepDive"] = has_deep
 
         if has_deep:
-            # 5年間平地騎乗数上位6競馬場を自動選定
-            top6_venues = sorted(
-                JYO_CODES,
-                key=lambda vc: -a["venues"][vc]["all"][0],
-            )[:6]
+            # 5年間平地騎乗数>0の上位6競馬場を自動選定
+            top6_venues = [
+                vc for vc in sorted(JYO_CODES, key=lambda c: -a["venues"][c]["all"][0])
+                if a["venues"][vc]["all"][0] > 0
+            ][:6]
             odds_fine_fmt = {b: fmt_stat(a["fineOdds"][b], low_threshold=8) for b in FINE_ODDS_BINS}
             cliff_after, cliff_label = detect_odds_cliff(odds_fine_fmt)
             if code == LEMAIRE_CODE:
                 cliff_after, cliff_label = "1.4", "1.4→1.5倍 崖"
 
             nf_total = sum(st[0] for st in a["nfTrainers"].values())
-            nf_min_n = 10 if nf_total >= 500 else (5 if nf_total >= 150 else 3)
+            nf_min_n = 10 if nf_total >= 500 else (5 if nf_total >= 150 else (3 if nf_total >= 30 else 2))
             nf_list = top_entries(a["nfTrainers"], 12, min_n=nf_min_n)
 
-            bt_min_n = 10 if a["all5y"][0] >= 1800 else 5
-            bt_list = top_entries(a["breederTrainers"], 12, min_n=bt_min_n)
-            if not bt_list:
-                bt_list = top_entries(a["breederTrainers"], 12, min_n=3)
+            bt_list = []
+            for thr in (10, 5, 3, 2, 1):
+                if thr == 10 and a["all5y"][0] < 1800:
+                    continue
+                if thr == 5 and a["all5y"][0] < 300:
+                    continue
+                bt_list = top_entries(a["breederTrainers"], 12, min_n=thr)
+                if bt_list:
+                    break
 
+            title_suffix = f"{tozai_label}{tz_rank}位" if tz_rank is not None else "短期来日"
             jockey_obj["deepDive"] = {
-                "title": f"{m['name']} 超深掘り特別分析（{tozai_label}{tz_rank}位・2022–2026実測）",
+                "title": f"{m['name']} 超深掘り特別分析（{title_suffix}・2022–2026実測）",
                 "tozai": tozai_label,
                 "tozaiRank": tz_rank,
                 "oddsFine": odds_fine_fmt,
@@ -1485,6 +1502,7 @@ def main() -> None:
         "deepDive": {
             "mihoTop10": miho_top10,
             "rittoTop10": ritto_top10,
+            "foreign": foreign_display_codes,
             "extra": EXTRA_DEEP_CODES,
             "picked": PICKED_DISPLAY_CODES,
             "total": len(deep_codes),
