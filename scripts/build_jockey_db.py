@@ -36,6 +36,8 @@ JOCKEY_OUT = DATA_OUT / "jockeys"
 YEARS = list(range(2022, 2027))
 UM_YEARS = list(range(2011, 2026))
 LEMAIRE_CODE = "05339"
+EXTRA_DEEP_CODES = ["01216", "01208", "01213"]  # 吉村誠之助・田口貫太・高杉吏麒
+PICKED_DISPLAY_CODES = ["01216", "01208", "01160", "01213"]  # 吉村・田口・荻野極・高杉
 MIN_FOREIGN_RIDES = 30
 
 JYO_NAMES = {
@@ -1192,8 +1194,8 @@ def main() -> None:
         )
         for idx_tz, c in enumerate(tz_list, 1):
             tozai_rank_map[c] = idx_tz
-    deep_codes = set(miho_top10) | set(ritto_top10)
-    print(f"  DeepDive targets: Miho TOP10={len(miho_top10)}, Ritto TOP10={len(ritto_top10)}, total={len(deep_codes)}")
+    deep_codes = set(miho_top10) | set(ritto_top10) | set(EXTRA_DEEP_CODES)
+    print(f"  DeepDive targets: Miho TOP10={len(miho_top10)}, Ritto TOP10={len(ritto_top10)}, extra={len(EXTRA_DEEP_CODES)}, total={len(deep_codes)}")
 
     print("[6/6] Writing JSON files...")
     index_items: list[dict[str, Any]] = []
@@ -1483,6 +1485,8 @@ def main() -> None:
         "deepDive": {
             "mihoTop10": miho_top10,
             "rittoTop10": ritto_top10,
+            "extra": EXTRA_DEEP_CODES,
+            "picked": PICKED_DISPLAY_CODES,
             "total": len(deep_codes),
         },
         "venues": [{"code": c, "name": JYO_NAMES[c]} for c in JYO_CODES],

@@ -136,9 +136,11 @@ function toggleFav(code) {
 function renderFeaturedAndMeta() {
   const m = state.meta;
   $('#headerSub').textContent = `${m.period} / 全${m.totalJockeys}名（深掘り${m.deepDive?.total || 1}名）`;
+  const deepChip = $('[data-filter="deep"]');
+  if (deepChip && m.deepDive?.total) deepChip.textContent = `★超深掘り(${m.deepDive.total}名)`;
   $('#metaStrip').innerHTML = `
     <span class="meta-chip">対象: ${m.totalRaces.toLocaleString()}レース</span>
-    <span class="meta-chip">深掘り: 美浦10・栗東10</span>
+    <span class="meta-chip">深掘り: ${m.deepDive?.total || 20}名（美浦10・栗東10＋注目）</span>
     <span class="meta-chip">JRA現役: ${m.jraActiveCount}名</span>
     <span class="meta-chip">短期外国人: ${m.foreignCount}名</span>
     <span class="meta-chip">更新: ${m.updatedAt}</span>
@@ -174,21 +176,27 @@ function renderFeaturedAndMeta() {
 function renderDeepPanel() {
   const dp = $('#deepPanel');
   if (!dp || !state.meta?.deepDive) return;
-  const codes = state.deepPanelTab === 'miho' ? state.meta.deepDive.mihoTop10 : state.meta.deepDive.rittoTop10;
+  const ddMeta = state.meta.deepDive;
+  const codes = state.deepPanelTab === 'miho'
+    ? ddMeta.mihoTop10
+    : state.deepPanelTab === 'picked'
+      ? (ddMeta.picked || ddMeta.extra || [])
+      : ddMeta.rittoTop10;
   const rows = codes.map((c) => state.index.find((x) => x.code === c)).filter(Boolean);
   dp.innerHTML = `
     <div class="deep-panel">
       <div class="deep-panel-head">
-        <span class="deep-panel-title">★ 美浦・栗東TOP10 超深掘り（計20名）</span>
+        <span class="deep-panel-title">★ 超深掘り特集（美浦10・栗東10＋注目枠・計${ddMeta.total || rows.length}名）</span>
         <div class="seg-group">
           <button type="button" class="seg-btn ${state.deepPanelTab === 'ritto' ? 'active' : ''}" data-dptab="ritto">栗東TOP10</button>
           <button type="button" class="seg-btn ${state.deepPanelTab === 'miho' ? 'active' : ''}" data-dptab="miho">美浦TOP10</button>
+          ${(ddMeta.picked || []).length ? `<button type="button" class="seg-btn ${state.deepPanelTab === 'picked' ? 'active' : ''}" data-dptab="picked">指名注目</button>` : ''}
         </div>
       </div>
       <div class="deep-grid">
         ${rows.map((it, idx) => `
           <button type="button" class="deep-pill" data-dpopen="${it.code}">
-            <span class="deep-pill-rk">${idx + 1}</span>
+            <span class="deep-pill-rk">${state.deepPanelTab === 'picked' ? '★' : idx + 1}</span>
             <div class="deep-pill-body">
               <div class="deep-pill-name">${esc(it.shortName)}</div>
               <div class="deep-pill-sub">${it.y2026AllW}勝・1人気複${it.fav1.plcRate}%</div>
