@@ -24,6 +24,7 @@ const state = {
   wakuMetric: 'plcRate', // plcRate | winRate | winRoi | plcRoi
   deepVenue: '05',
   deepMode: 'fav1',
+  deepPanelTab: 'ritto',
   deferredInstallPrompt: null,
 };
 
@@ -100,6 +101,7 @@ function switchView(viewName, { pushHash = true } = {}) {
 
 async function openJockey(code, tab = null) {
   state.currentCode = code;
+  state.deepVenue = '';
   const det = $('#view-detail');
   det.innerHTML = `<div class="card empty-msg">データを読み込み中...</div>`;
   switchView('detail');
@@ -133,9 +135,10 @@ function toggleFav(code) {
 // ===== List View =====
 function renderFeaturedAndMeta() {
   const m = state.meta;
-  $('#headerSub').textContent = `${m.period} / 全${m.totalJockeys}名収録`;
+  $('#headerSub').textContent = `${m.period} / 全${m.totalJockeys}名（深掘り${m.deepDive?.total || 1}名）`;
   $('#metaStrip').innerHTML = `
     <span class="meta-chip">対象: ${m.totalRaces.toLocaleString()}レース</span>
+    <span class="meta-chip">深掘り: 美浦10・栗東10</span>
     <span class="meta-chip">JRA現役: ${m.jraActiveCount}名</span>
     <span class="meta-chip">短期外国人: ${m.foreignCount}名</span>
     <span class="meta-chip">更新: ${m.updatedAt}</span>
@@ -165,12 +168,52 @@ function renderFeaturedAndMeta() {
     </div>
   `;
   $('#openFeatured').addEventListener('click', () => openJockey(lem.code, 'deep'));
+  renderDeepPanel();
+}
+
+function renderDeepPanel() {
+  const dp = $('#deepPanel');
+  if (!dp || !state.meta?.deepDive) return;
+  const codes = state.deepPanelTab === 'miho' ? state.meta.deepDive.mihoTop10 : state.meta.deepDive.rittoTop10;
+  const rows = codes.map((c) => state.index.find((x) => x.code === c)).filter(Boolean);
+  dp.innerHTML = `
+    <div class="deep-panel">
+      <div class="deep-panel-head">
+        <span class="deep-panel-title">★ 美浦・栗東TOP10 超深掘り（計20名）</span>
+        <div class="seg-group">
+          <button type="button" class="seg-btn ${state.deepPanelTab === 'ritto' ? 'active' : ''}" data-dptab="ritto">栗東TOP10</button>
+          <button type="button" class="seg-btn ${state.deepPanelTab === 'miho' ? 'active' : ''}" data-dptab="miho">美浦TOP10</button>
+        </div>
+      </div>
+      <div class="deep-grid">
+        ${rows.map((it, idx) => `
+          <button type="button" class="deep-pill" data-dpopen="${it.code}">
+            <span class="deep-pill-rk">${idx + 1}</span>
+            <div class="deep-pill-body">
+              <div class="deep-pill-name">${esc(it.shortName)}</div>
+              <div class="deep-pill-sub">${it.y2026AllW}勝・1人気複${it.fav1.plcRate}%</div>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>
+  `;
+  $$('#deepPanel [data-dptab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.deepPanelTab = b.dataset.dptab;
+      renderDeepPanel();
+    });
+  });
+  $$('#deepPanel [data-dpopen]').forEach((b) => {
+    b.addEventListener('click', () => openJockey(b.dataset.dpopen, 'deep'));
+  });
 }
 
 function getFilteredSorted() {
   const q = toHira(state.search);
   const favSet = new Set(state.userData.favorites);
   let rows = state.index.filter((it) => {
+    if (state.filter === 'deep' && !it.hasDeepDive) return false;
     if (state.filter === 'fav' && !favSet.has(it.code)) return false;
     if (state.filter === 'jra_active' && it.category !== 'jra_active') return false;
     if (state.filter === 'top50' && it.tier !== 'top50' && it.tier !== 'featured') return false;
@@ -224,6 +267,7 @@ function renderList() {
           <span class="j-rank ${rkCls}">${rk}</span>
           <span class="j-name">${esc(it.name)}</span>
           <span class="j-tag ${tozaiCls}">${esc(it.tozai)}</span>
+          ${it.hasDeepDive ? '<span class="j-tag deep">★深掘り</span>' : ''}
         </div>
         <button type="button" class="fav-btn ${isFav ? 'on' : ''}" data-fav="${it.code}" aria-label="お気に入り">${isFav ? '★' : '☆'}</button>
       </div>
@@ -298,39 +342,54 @@ function renderDetail(j) {
   if (state.detailTab === 'deep' && j.deepDive) {
     const dd = j.deepDive;
     const fineBins = state.meta.bins.fineOdds;
+    // JSのObject.keysは"10"等の数値キーを先頭に並べるため、実騎乗数降順で並び替える
+    const venueKeys = Object.keys(dd.venueSurfWaku || {}).sort((a, b) => (j.venues[b]?.all?.n || 0) - (j.venues[a]?.all?.n || 0));
+    if (!dd.venueSurfWaku[state.deepVenue] && venueKeys.length > 0) {
+      state.deepVenue = venueKeys[0];
+    }
     const vsw = dd.venueSurfWaku[state.deepVenue];
     const vswKey = state.deepMode === 'fav1' ? ['turfFav1', 'dirtFav1'] : ['turf', 'dirt'];
     const zoneRows = (label, map) => ['inner', 'mid', 'outer'].map((zk) => {
       const zLbl = zk === 'inner' ? '内(1-3)' : zk === 'mid' ? '中(4-6)' : '外(7-8)';
       return [`${label}・${zLbl}`, map[zk]];
     });
+    const highlightBins = new Set(['1.1', '1.2', '1.3', '1.4']);
+    const btRows = dd.breederTrainer || [];
+    const nfRows = dd.northernByTrainer || [];
 
     bodyHtml = `
       <div class="card">
         <h3 class="card-title">${esc(dd.title)}</h3>
-        <div class="insight-box">💡 <strong>決定的ボーダー：</strong>${esc(dd.oddsInsight)}</div>
-        <h4 class="card-title" style="margin-top:8px">1番人気 0.1倍刻み推移（1.4倍 → 1.5倍の崖）</h4>
-        ${renderOddsBarChart(dd.oddsFine, fineBins, { markerAfter: '1.4', markerLabel: '1.4→1.5倍 崖' })}
+        ${Array.isArray(dd.quickSummary) && dd.quickSummary.length ? `
+          <ul class="summary-bullets">
+            ${dd.quickSummary.map((line) => `<li>${esc(line)}</li>`).join('')}
+          </ul>
+        ` : ''}
+        <div class="insight-box">💡 <strong>オッズ境界の要点：</strong>${esc(dd.oddsInsight)}</div>
+        <h4 class="card-title" style="margin-top:8px">1番人気 0.1倍刻み推移${dd.cliffLabel ? `（${esc(dd.cliffLabel)}）` : ''}</h4>
+        ${renderOddsBarChart(dd.oddsFine, fineBins, dd.cliffAfter ? { markerAfter: dd.cliffAfter, markerLabel: dd.cliffLabel } : {})}
         ${statTable(
           ['オッズ', '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
           statTableRows(fineBins.map((b) => [
             b + (b.includes('+') ? '' : '倍'),
             dd.oddsFine[b],
-            (b === '1.3' || b === '1.4' || b === '1.1') ? 'highlight-row' : (b === '1.5' || b === '1.6') ? 'danger-row' : '',
+            (dd.cliffAfter && b === dd.cliffAfter) || (highlightBins.has(b) && dd.oddsFine[b].winRoi >= 95 && dd.oddsFine[b].n >= 5)
+              ? 'highlight-row'
+              : (dd.oddsFine[b].winRoi > 0 && dd.oddsFine[b].winRoi < 68 && dd.oddsFine[b].n >= 15) ? 'danger-row' : '',
           ]))
         )}
       </div>
 
-      <div class="card">
+      ${vsw ? `<div class="card">
         <div class="card-title">
-          <span>競馬場 × 芝ダ × 枠3軸クロス</span>
+          <span>主力6競馬場 × 芝ダ × 枠3軸クロス</span>
           <div class="seg-group">
             <button type="button" class="seg-btn ${state.deepMode === 'fav1' ? 'active' : ''}" data-deepmode="fav1">1番人気</button>
             <button type="button" class="seg-btn ${state.deepMode === 'all' ? 'active' : ''}" data-deepmode="all">全体</button>
           </div>
         </div>
         <div class="chip-row" style="margin-bottom:8px">
-          ${Object.entries(dd.venueSurfWaku).map(([vc, vo]) => `<button type="button" class="chip ${state.deepVenue === vc ? 'active' : ''}" data-deepvenue="${vc}">${vo.name}</button>`).join('')}
+          ${venueKeys.map((vc) => `<button type="button" class="chip ${state.deepVenue === vc ? 'active' : ''}" data-deepvenue="${vc}">${dd.venueSurfWaku[vc].name}</button>`).join('')}
         </div>
         ${statTable(
           [`${vsw.name} 条件`, '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
@@ -339,33 +398,44 @@ function renderDetail(j) {
             ...zoneRows('ダート', vsw[vswKey[1]]),
           ])
         )}
-      </div>
+      </div>` : ''}
 
       <div class="two-col">
         <div class="card">
-          <h3 class="card-title">ノーザンファーム × 厩舎 TOP12</h3>
-          ${statTable(
-            ['厩舎', '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
-            statTableRows(dd.northernByTrainer.map((t) => [t.name, t, t.winRoi >= 90 ? 'highlight-row' : '']))
-          )}
+          <h3 class="card-title">生産者 × 厩舎 勝負タッグ TOP12</h3>
+          ${btRows.length ? statTable(
+            ['生産者 × 厩舎', '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
+            statTableRows(btRows.map((t) => [t.name, t, t.winRoi >= 95 ? 'highlight-row' : '']))
+          ) : '<div class="empty-msg">該当データ少なめ</div>'}
         </div>
         <div class="card">
-          <h3 class="card-title">重賞グレード別（G1 / G2 / G3）</h3>
-          ${statTable(
-            ['条件', '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
-            statTableRows([
-              ['G1 全体', dd.gradedBreakdown['重賞(G1)'].all],
-              ['G1 1番人気', dd.gradedBreakdown['重賞(G1)'].fav1, 'highlight-row'],
-              ['G1 単勝1倍台', dd.gradedBreakdown['重賞(G1)'].odds1x],
-              ['G2 全体', dd.gradedBreakdown['重賞(G2)'].all],
-              ['G2 1番人気', dd.gradedBreakdown['重賞(G2)'].fav1],
-              ['G2 単勝1倍台', dd.gradedBreakdown['重賞(G2)'].odds1x, 'danger-row'],
-              ['G3 全体', dd.gradedBreakdown['重賞(G3)'].all],
-              ['G3 1番人気', dd.gradedBreakdown['重賞(G3)'].fav1, 'danger-row'],
-              ['G3 単勝1倍台', dd.gradedBreakdown['重賞(G3)'].odds1x],
-            ])
-          )}
+          <h3 class="card-title">ノーザンファーム × 厩舎 TOP12</h3>
+          ${nfRows.length ? statTable(
+            ['厩舎', '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
+            statTableRows(nfRows.map((t) => [t.name, t, t.winRoi >= 90 ? 'highlight-row' : '']))
+          ) : `<div class="empty-msg">ノーザンファーム生産馬の騎乗が少なめ（計${dd.northernTotal || 0}戦）のため、左の「生産者 × 厩舎」タッグをご参照ください。</div>`}
         </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">重賞グレード別（G1 / G2 / G3）</h3>
+        ${statTable(
+          ['条件', '戦数', '1着', '勝率', '連対', '複勝', '単回収', '複回収'],
+          statTableRows([
+            ['G1 全体', dd.gradedBreakdown['重賞(G1)'].all],
+            ['G1 1番人気', dd.gradedBreakdown['重賞(G1)'].fav1, 'highlight-row'],
+            ['G1 2番人気', dd.gradedBreakdown['重賞(G1)'].fav2],
+            ['G1 単勝1倍台', dd.gradedBreakdown['重賞(G1)'].odds1x],
+            ['G2 全体', dd.gradedBreakdown['重賞(G2)'].all],
+            ['G2 1番人気', dd.gradedBreakdown['重賞(G2)'].fav1],
+            ['G2 2番人気', dd.gradedBreakdown['重賞(G2)'].fav2],
+            ['G2 単勝1倍台', dd.gradedBreakdown['重賞(G2)'].odds1x, dd.gradedBreakdown['重賞(G2)'].odds1x.n >= 5 && dd.gradedBreakdown['重賞(G2)'].odds1x.winRate < 45 ? 'danger-row' : ''],
+            ['G3 全体', dd.gradedBreakdown['重賞(G3)'].all],
+            ['G3 1番人気', dd.gradedBreakdown['重賞(G3)'].fav1, dd.gradedBreakdown['重賞(G3)'].fav1.n >= 10 && dd.gradedBreakdown['重賞(G3)'].fav1.plcRate < 60 ? 'danger-row' : ''],
+            ['G3 2番人気', dd.gradedBreakdown['重賞(G3)'].fav2],
+            ['G3 単勝1倍台', dd.gradedBreakdown['重賞(G3)'].odds1x],
+          ])
+        )}
       </div>
     `;
   } else if (state.detailTab === 'signals') {

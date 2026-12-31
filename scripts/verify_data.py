@@ -84,8 +84,29 @@ def main() -> None:
     print(f"Total JSON size: {mb:.2f} MB ({len(index) + 2} files)")
     assert mb < 15.0, f"Data size too large: {mb:.2f} MB"
 
-    # 5. DeepDive確認
-    assert "deepDive" in lem, "Missing Lemaire deepDive block"
+    # 5. DeepDive確認（美浦TOP10・栗東TOP10 計20名）
+    assert "deepDive" in meta, "Missing meta.deepDive"
+    miho_top10 = meta["deepDive"]["mihoTop10"]
+    ritto_top10 = meta["deepDive"]["rittoTop10"]
+    assert len(miho_top10) == 10 and len(ritto_top10) == 10, f"Expected 10/10, got {len(miho_top10)}/{len(ritto_top10)}"
+    deep_all = set(miho_top10) | set(ritto_top10)
+    assert len(deep_all) == 20, f"Duplicate codes in deepDive: {len(deep_all)}"
+
+    idx_deep = [x["code"] for x in index if x.get("hasDeepDive")]
+    assert set(idx_deep) == deep_all, "jockeys_index hasDeepDive mismatch"
+
+    for dc in sorted(deep_all):
+        dj = json.loads((JOCKEY_DIR / f"{dc}.json").read_text(encoding="utf-8"))
+        assert "deepDive" in dj, f"Missing deepDive in {dc}.json"
+        dd = dj["deepDive"]
+        assert len(dd["venueSurfWaku"]) == 6, f"Expected 6 venues for {dc}"
+        assert len(dd["breederTrainer"]) >= 1, f"Empty breederTrainer for {dc}"
+        assert len(dd["quickSummary"]) >= 1, f"Empty quickSummary for {dc}"
+        assert dd.get("oddsInsight"), f"Empty oddsInsight for {dc}"
+        for g in ("重賞(G1)", "重賞(G2)", "重賞(G3)"):
+            assert g in dd["gradedBreakdown"], f"Missing {g} in {dc}"
+
+    print(f"DeepDive 20 jockeys OK! Miho={miho_top10[:3]}..., Ritto={ritto_top10[:3]}...")
     print("Lemaire fineOdds:", {k: (v["n"], v["winRate"], v["winRoi"]) for k, v in lem["deepDive"]["oddsFine"].items()})
     print("Lemaire NF x Trainers TOP5:", [(t["name"], t["n"], t["w"], t["winRate"], t["winRoi"]) for t in lem["deepDive"]["northernByTrainer"][:5]])
     print("ALL CHECKS PASSED!")

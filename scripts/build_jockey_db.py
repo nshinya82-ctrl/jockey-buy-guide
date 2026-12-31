@@ -766,6 +766,110 @@ def calc_fav1_border(fav1_by_odds: dict[str, dict[str, Any]]) -> dict[str, str]:
     return {"win50": win_border, "plc70": plc_border}
 
 
+def detect_odds_cliff(odds_fine: dict[str, dict[str, Any]]) -> tuple[str | None, str]:
+    """0.1倍刻みの1番人気オッズから勝率が12pt以上急落する最初の境界を自動検出"""
+    seq = ["1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "2.0-2.1"]
+    for i in range(len(seq) - 1):
+        b1, b2 = seq[i], seq[i + 1]
+        s1, s2 = odds_fine.get(b1), odds_fine.get(b2)
+        if not s1 or not s2 or s1["n"] < 5 or s2["n"] < 5:
+            continue
+        drop = s1["winRate"] - s2["winRate"]
+        if drop >= 12.0:
+            lbl2 = b2.split("-")[0]
+            return b1, f"{b1}→{lbl2}倍 崖"
+    return None, ""
+
+
+def build_odds_insight(jockey_obj: dict[str, Any], odds_fine: dict[str, dict[str, Any]], cliff_after: str | None) -> str:
+    """実測値から1番人気オッズ帯の解説文を自動生成"""
+    fb = jockey_obj["fav1ByOdds"]
+    s1 = [fb["1.0-1.2"], fb["1.3-1.4"]]
+    s2 = [fb["1.5-1.6"], fb["1.7-1.9"]]
+    s3 = [fb["2.0-2.4"], fb["2.5-2.9"]]
+
+    def agg_bins(arr):
+        n = sum(x["n"] for x in arr)
+        w = sum(x["w"] for x in arr)
+        p = sum(x["p"] for x in arr)
+        wp = sum(x["winRoi"] * x["n"] for x in arr)
+        if n == 0:
+            return None
+        return {"n": n, "winRate": round(w / n * 100, 1), "plcRate": round(p / n * 100, 1), "winRoi": round(wp / n, 1)}
+
+    a1, a2, a3 = agg_bins(s1), agg_bins(s2), agg_bins(s3)
+    parts = []
+    if a1 and a1["n"] >= 5:
+        parts.append(f"単勝1.0〜1.4倍は{a1['n']}戦 勝率{a1['winRate']}%・複勝{a1['plcRate']}%（単回収{a1['winRoi']}%）")
+    if a2 and a2["n"] >= 5:
+        parts.append(f"1.5〜1.9倍は{a2['n']}戦 勝率{a2['winRate']}%・複勝{a2['plcRate']}%（単回収{a2['winRoi']}%）")
+    if a3 and a3["n"] >= 5:
+        parts.append(f"2.0〜2.9倍は{a3['n']}戦 勝率{a3['winRate']}%・複勝{a3['plcRate']}%（単回収{a3['winRoi']}%）")
+
+    text = "／".join(parts) + "。" if parts else "1番人気の低オッズ母数が少なめです。"
+    if cliff_after:
+        c_next = "2.0" if cliff_after == "1.9" else f"{float(cliff_after) + 0.1:.1f}"
+        s_prev = odds_fine[cliff_after]
+        s_next_key = "2.0-2.1" if cliff_after == "1.9" else c_next
+        s_next = odds_fine[s_next_key]
+        text += f" 特に{cliff_after}倍（勝率{s_prev['winRate']}%）→{c_next}倍（勝率{s_next['winRate']}%）で急落する崖に要注意。"
+    elif a2 and a3 and a3["winRoi"] >= a2["winRoi"] + 12:
+        text += " 1倍台後半より2倍台の方が回収率の妙味が上回りやすいタイプです。"
+    return text
+
+
+def build_quick_summary(
+    jockey_obj: dict[str, Any],
+    cliff_after: str | None,
+    breeder_trainer: list[dict[str, Any]],
+) -> list[str]:
+    """超深掘り画面冒頭に表示する3〜4行の実測要点サマリー"""
+    lines: list[str] = []
+    f1 = jockey_obj["summary"]["fav1_5y"]
+    border = jockey_obj["summary"]["fav1Border"]
+    if f1["n"] >= 10:
+        cliff_txt = f"／{cliff_after}倍超えで勝率急落" if cliff_after else ""
+        lines.append(
+            f"1番人気: {f1['n']}戦 勝率{f1['winRate']}%・複勝{f1['plcRate']}%（単回{f1['winRoi']}%）／頭50%目安={border['win50']}・軸70%目安={border['plc70']}{cliff_txt}"
+        )
+
+    # 枠順（芝/ダート1番人気で内外の差が大きい方を優先）
+    wz = jockey_obj["wakuZones"]
+    best_diff = 0.0
+    waku_line = ""
+    for surf_k, s_lbl in (("dirtFav1", "ダート1人気"), ("turfFav1", "芝1人気"), ("dirtAll", "ダート全体"), ("turfAll", "芝全体")):
+        zi, zo = wz[surf_k]["inner"], wz[surf_k]["outer"]
+        if zi["n"] >= 15 and zo["n"] >= 15:
+            diff = zo["plcRate"] - zi["plcRate"]
+            if abs(diff) > abs(best_diff):
+                best_diff = diff
+                if diff > 0:
+                    waku_line = f"枠傾向: {s_lbl}は外(6-8)複勝{zo['plcRate']}% ＞ 内(1-2){zi['plcRate']}%（+{diff:.1f}ptで外枠優勢）"
+                else:
+                    waku_line = f"枠傾向: {s_lbl}は内(1-2)複勝{zi['plcRate']}% ＞ 外(6-8){zo['plcRate']}%（+{-diff:.1f}ptで内枠優勢）"
+    if waku_line:
+        lines.append(waku_line)
+
+    # 競馬場（1人気20戦以上or全体100戦以上からベスト＆ワースト）
+    venues = [(v["name"], v["fav1"] if v["fav1"]["n"] >= 20 else v["all"], "1人気" if v["fav1"]["n"] >= 20 else "全体")
+              for v in jockey_obj["venues"].values() if v["fav1"]["n"] >= 20 or v["all"]["n"] >= 100]
+    if len(venues) >= 2:
+        venues.sort(key=lambda x: -(x[1]["plcRate"] + x[1]["winRoi"] * 0.25))
+        bv, bst, btag = venues[0]
+        wv, wst, wtag = venues[-1]
+        lines.append(
+            f"場適性: 得意＝{bv}({btag}複勝{bst['plcRate']}%・単回{bst['winRoi']}%) ／ 注意＝{wv}({wtag}複勝{wst['plcRate']}%・単回{wst['winRoi']}%)"
+        )
+
+    # 勝負タッグ
+    if breeder_trainer:
+        bt = breeder_trainer[0]
+        lines.append(
+            f"最強タッグ: {bt['name']}（{bt['n']}戦{bt['w']}勝 勝率{bt['winRate']}%・複勝{bt['plcRate']}%・単回{bt['winRoi']}%）"
+        )
+    return lines[:4]
+
+
 def main() -> None:
     t0 = time.time()
     DATA_OUT.mkdir(parents=True, exist_ok=True)
@@ -870,17 +974,18 @@ def main() -> None:
             "rideChgFav1": new_stat(),
             "prevRank": {b: new_stat() for b in ("前走1着", "前走2-3着", "前走4着以下", "初出走")},
             "monthly": {f"{m:02d}": new_stat() for m in range(1, 13)},
-            # DeepDive (ルメール等)
+            # DeepDive (美浦・栗東TOP10 全20名向け)
             "fineOdds": {b: new_stat() for b in FINE_ODDS_BINS},
             "venueSurfWaku": {
                 v: {s: {z[0]: new_stat() for z in ZONE3_DEFS} for s in ("T", "D")}
-                for v in DEEP_VENUES
+                for v in JYO_CODES
             },
             "venueSurfWakuFav1": {
                 v: {s: {z[0]: new_stat() for z in ZONE3_DEFS} for s in ("T", "D")}
-                for v in DEEP_VENUES
+                for v in JYO_CODES
             },
             "nfTrainers": defaultdict(new_stat),
+            "breederTrainers": defaultdict(new_stat),
             "gradedBreak": {
                 g: {k: new_stat() for k in ("all", "fav1", "fav2", "odds1x")}
                 for g in ("重賞(G1)", "重賞(G2)", "重賞(G3)")
@@ -935,8 +1040,7 @@ def main() -> None:
         if is_fav1:
             add_stat(a["fav1_5y"], chaku, wp, pp)
             add_stat(a["fav1ByOdds"][fav1_odds_bin(odds)], chaku, wp, pp)
-            if kcode == LEMAIRE_CODE:
-                add_stat(a["fineOdds"][fine_odds_bin(odds)], chaku, wp, pp)
+            add_stat(a["fineOdds"][fine_odds_bin(odds)], chaku, wp, pp)
         if odds > 0:
             add_stat(a["allByOdds"][all_odds_bin(odds)], chaku, wp, pp)
         if ninki < 99:
@@ -1024,8 +1128,10 @@ def main() -> None:
                 add_stat(a["bms"][bms], chaku, wp, pp)
             if breeder:
                 add_stat(a["breeders"][breeder], chaku, wp, pp)
-                if kcode == LEMAIRE_CODE and "ノーザンファーム" in breeder and trainer_name:
-                    add_stat(a["nfTrainers"][trainer_name], chaku, wp, pp)
+                if trainer_name:
+                    add_stat(a["breederTrainers"][f"{breeder} × {trainer_name}"], chaku, wp, pp)
+                    if "ノーザンファーム" in breeder:
+                        add_stat(a["nfTrainers"][trainer_name], chaku, wp, pp)
 
         if prev_info is not None:
             prev_kcode, prev_chaku = prev_info
@@ -1049,7 +1155,7 @@ def main() -> None:
         if month_s in a["monthly"]:
             add_stat(a["monthly"][month_s], chaku, wp, pp)
 
-        if kcode == LEMAIRE_CODE and jyo in a["venueSurfWaku"] and waku in "12345678":
+        if jyo in a["venueSurfWaku"] and waku in "12345678":
             z3 = waku_zone3(waku)
             add_stat(a["venueSurfWaku"][jyo][surf][z3], chaku, wp, pp)
             if is_fav1:
@@ -1068,6 +1174,26 @@ def main() -> None:
         active_jra_codes,
         lambda c: (aggs[c]["all5y"][1], aggs[c]["all5y"][2], aggs[c]["all5y"][3]),
     )
+
+    # 美浦・栗東 2026年リーディング上位10名（計20名）を超深掘り対象に選定
+    miho_top10 = sorted(
+        [c for c in active_jra_codes if ks_master[c]["tozaiCd"] == "1"],
+        key=lambda c: rank_2026[c],
+    )[:10]
+    ritto_top10 = sorted(
+        [c for c in active_jra_codes if ks_master[c]["tozaiCd"] == "2"],
+        key=lambda c: rank_2026[c],
+    )[:10]
+    tozai_rank_map: dict[str, int] = {}
+    for tz_code in ("1", "2"):
+        tz_list = sorted(
+            [c for c in active_jra_codes if ks_master[c]["tozaiCd"] == tz_code],
+            key=lambda c: rank_2026[c],
+        )
+        for idx_tz, c in enumerate(tz_list, 1):
+            tozai_rank_map[c] = idx_tz
+    deep_codes = set(miho_top10) | set(ritto_top10)
+    print(f"  DeepDive targets: Miho TOP10={len(miho_top10)}, Ritto TOP10={len(ritto_top10)}, total={len(deep_codes)}")
 
     print("[6/6] Writing JSON files...")
     index_items: list[dict[str, Any]] = []
@@ -1235,12 +1361,41 @@ def main() -> None:
 
         jockey_obj["signals"] = build_signals(jockey_obj)
 
-        # ルメール専用超深掘りブロック
-        if code == LEMAIRE_CODE:
+        # 美浦TOP10・栗東TOP10（計20名）超深掘りブロック
+        has_deep = code in deep_codes
+        tz_rank = tozai_rank_map.get(code)
+        jockey_obj["profile"]["tozaiRank"] = tz_rank
+        jockey_obj["profile"]["hasDeepDive"] = has_deep
+
+        if has_deep:
+            # 5年間平地騎乗数上位6競馬場を自動選定
+            top6_venues = sorted(
+                JYO_CODES,
+                key=lambda vc: -a["venues"][vc]["all"][0],
+            )[:6]
+            odds_fine_fmt = {b: fmt_stat(a["fineOdds"][b], low_threshold=8) for b in FINE_ODDS_BINS}
+            cliff_after, cliff_label = detect_odds_cliff(odds_fine_fmt)
+            if code == LEMAIRE_CODE:
+                cliff_after, cliff_label = "1.4", "1.4→1.5倍 崖"
+
+            nf_total = sum(st[0] for st in a["nfTrainers"].values())
+            nf_min_n = 10 if nf_total >= 500 else (5 if nf_total >= 150 else 3)
+            nf_list = top_entries(a["nfTrainers"], 12, min_n=nf_min_n)
+
+            bt_min_n = 10 if a["all5y"][0] >= 1800 else 5
+            bt_list = top_entries(a["breederTrainers"], 12, min_n=bt_min_n)
+            if not bt_list:
+                bt_list = top_entries(a["breederTrainers"], 12, min_n=3)
+
             jockey_obj["deepDive"] = {
-                "title": "C.ルメール 超深掘り特別分析（2022–2026 実測）",
-                "oddsFine": {b: fmt_stat(a["fineOdds"][b], low_threshold=8) for b in FINE_ODDS_BINS},
-                "oddsInsight": "単勝1.3〜1.4倍までは勝率75%超・単回収100%超えの別格ゾーン。1.5倍を超えると勝率が約48%まで急落し、『ルメール人気』による頭取りこぼしが急増します。",
+                "title": f"{m['name']} 超深掘り特別分析（{tozai_label}{tz_rank}位・2022–2026実測）",
+                "tozai": tozai_label,
+                "tozaiRank": tz_rank,
+                "oddsFine": odds_fine_fmt,
+                "cliffAfter": cliff_after,
+                "cliffLabel": cliff_label,
+                "oddsInsight": build_odds_insight(jockey_obj, odds_fine_fmt, cliff_after),
+                "quickSummary": build_quick_summary(jockey_obj, cliff_after, bt_list),
                 "venueSurfWaku": {
                     v: {
                         "name": JYO_NAMES[v],
@@ -1249,9 +1404,11 @@ def main() -> None:
                         "turfFav1": {z[0]: fmt_stat(a["venueSurfWakuFav1"][v]["T"][z[0]]) for z in ZONE3_DEFS},
                         "dirtFav1": {z[0]: fmt_stat(a["venueSurfWakuFav1"][v]["D"][z[0]]) for z in ZONE3_DEFS},
                     }
-                    for v in DEEP_VENUES
+                    for v in top6_venues
                 },
-                "northernByTrainer": top_entries(a["nfTrainers"], 12, min_n=10),
+                "northernByTrainer": nf_list,
+                "northernTotal": nf_total,
+                "breederTrainer": bt_list,
                 "gradedBreakdown": {
                     g: {k: fmt_stat(a["gradedBreak"][g][k], low_threshold=5) for k in ("all", "fav1", "fav2", "odds1x")}
                     for g in ("重賞(G1)", "重賞(G2)", "重賞(G3)")
@@ -1272,6 +1429,8 @@ def main() -> None:
             "tozai": tozai_label,
             "trainerName": m["trainerName"],
             "tier": tier,
+            "hasDeepDive": has_deep,
+            "tozaiRank": tz_rank,
             "rank2026": r26,
             "rank5y": r5y,
             "all5y": {k: jockey_obj["summary"]["all5y"][k] for k in ("n", "w", "winRate", "plcRate", "winRoi", "plcRoi")},
@@ -1321,6 +1480,11 @@ def main() -> None:
         "foreignCount": len(foreign_codes),
         "totalJockeys": len(index_items),
         "featuredCode": LEMAIRE_CODE,
+        "deepDive": {
+            "mihoTop10": miho_top10,
+            "rittoTop10": ritto_top10,
+            "total": len(deep_codes),
+        },
         "venues": [{"code": c, "name": JYO_NAMES[c]} for c in JYO_CODES],
         "bins": {
             "fav1Odds": FAV1_ODDS_BINS,
