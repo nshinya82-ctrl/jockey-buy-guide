@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="C.ルメール超深掘り＋JRA現役全124名＆主要短期外国人28名の2022-2026実測買い条件図鑑（Android対応PWA）">
+  <title>JRA騎手 買い条件データ図鑑</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img class="brand-icon" src="./icons/icon-192.png" alt="アイコン">
+      <div class="brand-text">
+        <div class="brand-title">JRA騎手 買い条件図鑑</div>
+        <div class="brand-sub" id="headerSub">2022–2026年 JRA公式確定データ読み込み中...</div>
+      </div>
+    </div>
+    <nav class="desktop-nav" aria-label="メインナビ">
+      <button type="button" data-nav="list" class="active">騎手図鑑</button>
+      <button type="button" data-nav="checker">買い条件診断</button>
+      <button type="button" data-nav="compare">騎手比較</button>
+      <button type="button" data-nav="memo">マイメモ</button>
+      <button type="button" data-nav="sync">携帯連携</button>
+    </nav>
+    <div class="header-actions">
+      <span id="offlineBadge" class="badge-offline">オフライン</span>
+      <button type="button" id="themeBtn" class="icon-btn" title="テーマ切替" aria-label="テーマ切替">☀️</button>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <!-- 1. 騎手一覧 -->
+    <section id="view-list" class="view active" aria-label="騎手図鑑">
+      <div id="featuredBanner"></div>
+      <div class="meta-strip" id="metaStrip"></div>
+      <div class="toolbar">
+        <div class="search-row">
+          <input id="searchInput" class="search-input" type="search" placeholder="騎手名・かな・ローマ字で検索（例: るめーる / かわだ / モレイラ）" autocomplete="off">
+          <select id="sortSelect" class="sort-select" aria-label="並び替え">
+            <option value="rank2026">2026順位順</option>
+            <option value="all5yW">5年勝利数</option>
+            <option value="fav1Win">1人気勝率</option>
+            <option value="fav1Plc">1人気複勝率</option>
+            <option value="fav1Roi">1人気単回収</option>
+            <option value="allRoi">全体単回収</option>
+            <option value="turfWin">芝勝率</option>
+            <option value="dirtWin">ダート勝率</option>
+          </select>
+        </div>
+        <div class="chip-row" id="filterChips">
+          <button type="button" class="chip active" data-filter="all">すべて</button>
+          <button type="button" class="chip" data-filter="fav">★お気に入り</button>
+          <button type="button" class="chip" data-filter="jra_active">JRA現役</button>
+          <button type="button" class="chip" data-filter="top50">上位50名</button>
+          <button type="button" class="chip" data-filter="miho">美浦</button>
+          <button type="button" class="chip" data-filter="ritto">栗東</button>
+          <button type="button" class="chip" data-filter="foreign">短期外国人</button>
+        </div>
+      </div>
+      <div id="listCount" class="small-note" style="margin-bottom:6px"></div>
+      <div id="jockeyGrid" class="jockey-grid"></div>
+    </section>
+
+    <!-- 2. 騎手詳細 -->
+    <section id="view-detail" class="view" aria-label="騎手詳細"></section>
+
+    <!-- 3. 買い条件診断 -->
+    <section id="view-checker" class="view" aria-label="買い条件診断">
+      <div class="card">
+        <h2 class="card-title">レース条件から「買い度」＆適性ランキング診断</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="chkVenue">競馬場</label>
+            <select id="chkVenue">
+              <option value="">指定なし（全場）</option>
+              <option value="05">東京</option>
+              <option value="06">中山</option>
+              <option value="08">京都</option>
+              <option value="09">阪神</option>
+              <option value="04">新潟</option>
+              <option value="07">中京</option>
+              <option value="01">札幌</option>
+              <option value="02">函館</option>
+              <option value="03">福島</option>
+              <option value="10">小倉</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkSurf">コース</label>
+            <select id="chkSurf">
+              <option value="T">芝</option>
+              <option value="D">ダート</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkWaku">枠番</label>
+            <select id="chkWaku">
+              <option value="">指定なし</option>
+              <option value="1">1枠（内）</option>
+              <option value="2">2枠（内）</option>
+              <option value="3">3枠（中）</option>
+              <option value="4">4枠（中）</option>
+              <option value="5">5枠（中）</option>
+              <option value="6">6枠（外）</option>
+              <option value="7">7枠（外）</option>
+              <option value="8">8枠（外）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkOdds">単勝オッズ帯（1人気時）</label>
+            <select id="chkOdds">
+              <option value="">指定なし</option>
+              <option value="1.0-1.2">1.0〜1.2倍</option>
+              <option value="1.3-1.4">1.3〜1.4倍</option>
+              <option value="1.5-1.6">1.5〜1.6倍</option>
+              <option value="1.7-1.9">1.7〜1.9倍</option>
+              <option value="2.0-2.4">2.0〜2.4倍</option>
+              <option value="2.5-2.9">2.5〜2.9倍</option>
+              <option value="3.0+">3.0倍以上</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkBaba">馬場状態</label>
+            <select id="chkBaba">
+              <option value="good">良〜稍重</option>
+              <option value="bad">道悪（重・不良）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkStyle">想定脚質（1人気時）</label>
+            <select id="chkStyle">
+              <option value="">指定なし</option>
+              <option value="逃げ">逃げ</option>
+              <option value="先行">先行</option>
+              <option value="差し">差し</option>
+              <option value="追込">追込</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkCat">対象騎手</label>
+            <select id="chkCat">
+              <option value="all">全騎手（152名）</option>
+              <option value="jra_active">JRA現役のみ</option>
+              <option value="foreign">短期外国人のみ</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="chkTarget">個別チェック</label>
+            <select id="chkTarget"></select>
+          </div>
+          <div class="field full">
+            <label class="chk-inline">
+              <input id="chkFav1" type="checkbox" checked>
+              1番人気を想定して判定する
+            </label>
+          </div>
+        </div>
+      </div>
+      <div id="checkerSingle"></div>
+      <div class="card">
+        <h3 class="card-title">この条件の「買い度TOP15」ランキング <span class="card-sub">タップで詳細へ</span></h3>
+        <div id="checkerRanking"></div>
+      </div>
+    </section>
+
+    <!-- 4. 騎手比較 -->
+    <section id="view-compare" class="view" aria-label="騎手比較">
+      <div class="card">
+        <h2 class="card-title">騎手比較（最大3名を横並び）</h2>
+        <div class="preset-row">
+          <button type="button" class="chip" data-preset="05339,01088,05386">ルメール×川田×戸崎</button>
+          <button type="button" class="chip" data-preset="05339,05509,05585">ルメール×モレイラ×レーン</button>
+          <button type="button" class="chip" data-preset="05339,01174,01126">ルメール×岩田望×松山</button>
+          <button type="button" class="chip" data-preset="01170,01163,00666">横山武×坂井瑠×武豊</button>
+        </div>
+        <div class="cmp-selects">
+          <select id="cmp1" class="field select sort-select" style="max-width:none;padding:8px"></select>
+          <select id="cmp2" class="field select sort-select" style="max-width:none;padding:8px"></select>
+          <select id="cmp3" class="field select sort-select" style="max-width:none;padding:8px"></select>
+        </div>
+        <div id="compareBody"></div>
+      </div>
+    </section>
+
+    <!-- 5. マイメモ -->
+    <section id="view-memo" class="view" aria-label="マイメモ">
+      <div class="card">
+        <h2 class="card-title">★ お気に入り騎手</h2>
+        <div id="memoFavList" class="chip-row" style="flex-wrap:wrap"></div>
+      </div>
+      <div class="card">
+        <h2 class="card-title">騎手別マイメモ</h2>
+        <div id="memoJockeyNotes"></div>
+      </div>
+      <div class="card">
+        <h2 class="card-title">注目レースメモを追加</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="rmDate">開催日</label>
+            <input id="rmDate" type="date">
+          </div>
+          <div class="field">
+            <label for="rmVenue">競馬場</label>
+            <select id="rmVenue">
+              <option>東京</option><option>中山</option><option>京都</option><option>阪神</option>
+              <option>新潟</option><option>中京</option><option>札幌</option><option>函館</option>
+              <option>福島</option><option>小倉</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="rmTitle">レース名 / R</label>
+            <input id="rmTitle" type="text" placeholder="例: 東京11R 日本ダービー">
+          </div>
+          <div class="field">
+            <label for="rmJockey">注目騎手</label>
+            <select id="rmJockey"></select>
+          </div>
+          <div class="field full">
+            <label for="rmMemo">メモ（枠・オッズ・狙い）</label>
+            <textarea id="rmMemo" class="textarea-full" placeholder="例: 単勝1.4倍まで頭固定。ダート外枠なら強軸。"></textarea>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="rmAddBtn" class="btn-pri">メモを保存</button>
+        </div>
+        <div id="raceMemoList" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- 6. 携帯連携・オフライン -->
+    <section id="view-sync" class="view" aria-label="携帯連携">
+      <div class="two-col">
+        <div class="card">
+          <h2 class="card-title">Androidスマホで開く（QRコード）</h2>
+          <div class="qr-wrap">
+            <div class="qr-frame" id="qrBox"></div>
+            <div class="qr-url" id="qrUrl"></div>
+            <div class="btn-row" style="justify-content:center">
+              <button type="button" id="copyUrlBtn" class="btn-sec">URLをコピー</button>
+              <button type="button" id="installPwaBtn" class="btn-pri" style="display:none">ホーム画面に追加</button>
+            </div>
+          </div>
+          <ol class="sync-steps">
+            <li>Androidのカメラで上のQRコードを読み取り、<strong>Chrome</strong>で開く</li>
+            <li>右上の「<strong>︙</strong>」→「<strong>ホーム画面に追加</strong>」（または「アプリをインストール」）をタップ</li>
+            <li>ホームアイコンから起動すると、アドレスバー無しのネイティブアプリ風に動作！</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">オフライン一括保存（競馬場でも圏外OK）</h2>
+          <p class="small-note" style="margin-top:0">全152名の詳細JSON（約5.3MB）をスマホ内に一括キャッシュします。通信が不安定な競馬場でも瞬時に全騎手のデータを開けます。</p>
+          <div class="btn-row">
+            <button type="button" id="precacheBtn" class="btn-pri">全騎手データを端末に保存</button>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" id="precacheBar"></div></div>
+          <div class="small-note" id="precacheStatus">状態: 未実行（閲覧した騎手は自動保存されます）</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">PC ⇔ Android クラウド双方向同期（GitHub非公開Gist）</h2>
+        <p class="small-note" style="margin-top:0">お気に入り・騎手メモ・注目レースメモを自動共有できます。トークンはこの端末のブラウザ内（localStorage）にのみ保存され、GitHubリポジトリには一切含まれません。</p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="gistToken">GitHubトークン（gist権限）</label>
+            <input id="gistToken" type="password" placeholder="ghp_... / github_pat_...">
+          </div>
+          <div class="field">
+            <label for="gistId">Gist ID（初回Push時は空欄OK）</label>
+            <input id="gistId" type="text" placeholder="自動生成されます">
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="gistSaveCfgBtn" class="btn-sec">設定を保存</button>
+          <button type="button" id="gistPushBtn" class="btn-pri">クラウドへ送信（Push）</button>
+          <button type="button" id="gistPullBtn" class="btn-sec">クラウドから取得・結合（Pull）</button>
+          <button type="button" id="gistClearBtn" class="btn-danger">設定を消去</button>
+        </div>
+        <div class="small-note" id="gistStatus"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">設定不要のクイック転送（同期コード / JSON）</h2>
+        <div class="btn-row" style="margin-top:0;margin-bottom:8px">
+          <button type="button" id="codeExportBtn" class="btn-sec">同期コードを作成＆コピー</button>
+          <button type="button" id="jsonExportBtn" class="btn-sec">JSONダウンロード</button>
+          <label class="btn-sec" style="cursor:pointer">
+            JSON読込
+            <input id="jsonImportInput" type="file" accept=".json,application/json" style="display:none">
+          </label>
+        </div>
+        <textarea id="syncCodeBox" class="textarea-full" placeholder="ここに同期コード（JBG1:...）を貼り付けて「コードから復元」を押すと結合されます"></textarea>
+        <div class="btn-row">
+          <button type="button" id="codeImportBtn" class="btn-pri">コードから復元・結合</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="モバイルナビ">
+    <button type="button" data-nav="list" class="active"><span class="nav-ico">📚</span><span>図鑑</span></button>
+    <button type="button" data-nav="checker"><span class="nav-ico">🎯</span><span>診断</span></button>
+    <button type="button" data-nav="compare"><span class="nav-ico">⚖️</span><span>比較</span></button>
+    <button type="button" data-nav="memo"><span class="nav-ico">📝</span><span>マイメモ</span></button>
+    <button type="button" data-nav="sync"><span class="nav-ico">📱</span><span>携帯連携</span></button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
